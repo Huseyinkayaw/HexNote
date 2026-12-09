@@ -58,17 +58,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTextViewDelegate, NS
     // MARK: Window
 
     func buildWindow() {
-        window = NSWindow(contentRect: NSRect(x: 40, y: 120, width: 440, height: 560),
-                          styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
-                          backing: .buffered, defer: false)
-        window.title = "HexNote"
-        window.titlebarAppearsTransparent = true
-        window.isReleasedWhenClosed = false
-        window.minSize = NSSize(width: 200, height: 150)
-        window.delegate = self
-        window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
-        window.setFrameAutosaveName("HexNoteMainWindow")   // boyut/konum hatırlanır
-
         let scroll = NSTextView.scrollableTextView()
         scroll.hasVerticalScroller = true
         scroll.autohidesScrollers = true
@@ -88,10 +77,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTextViewDelegate, NS
         textView.delegate = self
 
         scrollView = scroll
+        makeLockButton()
         applyAppearance()
-        addLockButton()
-        applyFloating()
-        window.makeFirstResponder(textView)
     }
 
     @objc func showWindow() {
@@ -142,12 +129,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTextViewDelegate, NS
 
     /// Pencere arka planı. Cam türleri macOS'un kendi malzemeleriyle çizilir.
     enum Appearance: String, CaseIterable {
-        case solid, glass, clearGlass, frosted
+        case solid, widget, glass, clearGlass, frosted
         var title: String {
             switch self {
             case .solid: return "Düz (varsayılan)"
-            case .glass: return "Cam — Liquid Glass"
-            case .clearGlass: return "Şeffaf Cam — widget gibi"
+            case .widget: return "Widget — masaüstü widget'ları gibi"
+            case .glass: return "Cam"
+            case .clearGlass: return "Şeffaf Cam"
             case .frosted: return "Buzlu Cam — klasik bulanık"
             }
         }
@@ -172,50 +160,165 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTextViewDelegate, NS
         }
     }
 
+    /// Cam ile pencere kenarı arasındaki şeffaf pay. Cam kenara yapışık olursa kenar parlaması kesilip
+    /// siyah şerit gibi görünüyor (HexDock'taki "şimdi çalıyor" kutusunda da aynı çözüm).
+    static let glassPad: CGFloat = 10
+    static let glassRadius: CGFloat = 22
+
+    /// Kenarları yuvarlak maske. Arkadaki masaüstünü bulanıklaştıran görünümler (NSVisualEffectView) katman
+    /// kırpmasına uymaz, köşede kare çıkıntı kalır; Apple'ın önerdiği yol maskImage.
+    static func roundedMask(_ r: CGFloat) -> NSImage {
+        let side = 2 * r + 1
+        let img = NSImage(size: NSSize(width: side, height: side), flipped: false) { rect in
+            NSColor.black.setFill()
+            NSBezierPath(roundedRect: rect, xRadius: r, yRadius: r).fill()
+            return true
+        }
+        img.capInsets = NSEdgeInsets(top: r, left: r, bottom: r, right: r)
+        img.resizingMode = .stretch
+        return img
+    }
+
+    /// Görünüme uygun pencereyi BAŞTAN kurar. Var olan bir klasik pencereyi sonradan çerçevesiz yapmak
+    /// macOS'ta düzgün çalışmıyor (cam pencereden taşıp köşeler kesiliyordu); HexDock'taki gibi en baştan
+    /// çerçevesiz pencere + kenarlardan boşluklu cam kullanılıyor.
     func applyAppearance() {
-        guard let w = window, let scroll = scrollView else { return }
-        let hadFocus = w.firstResponder === textView
+        guard let scroll = scrollView else { return }
+        let old = window
+        let wasVisible = old?.isVisible ?? true
+        let oldFrame = old?.frame
+        let glassy = appearance != .solid
+
         scroll.removeFromSuperview()
-        scroll.translatesAutoresizingMaskIntoConstraints = true
-        scroll.autoresizingMask = [.width, .height]
+        lockButton.removeFromSuperview()
+        scroll.translatesAutoresizingMaskIntoConstraints = false
+        scroll.drawsBackground = false
+        // Yazı alanı kendi opak arka planını çizer; camda kapatılmazsa cam hiç görünmez.
+        textView.drawsBackground = !glassy
 
-        func makeClear() { w.isOpaque = false; w.backgroundColor = .clear }
-        func frosted() {
-            // Klasik macOS bulanıklığı: arkadaki masaüstü/pencereler flu görünür, yazı en rahat okunan cam.
+        let w = NoteWindow(contentRect: NSRect(x: 40, y: 120, width: 440, height: 560),
+                           styleMask: glassy ? [.borderless, .resizable, .miniaturizable]
+                                             : [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
+                           backing: .buffered, defer: false)
+        w.isReleasedWhenClosed = false
+        w.minSize = NSSize(width: 200, height: 150)
+        w.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+
+        if glassy {
+            w.isOpaque = false
+            w.backgroundColor = .clear
+            w.hasShadow = false   // masaüstü widget'larında pencere gölgesi yok
+            let p = Self.glassPad, r = Self.glassRadius
+            let container = ResizeContainer(edge: p + 4)
+            // Tüm cam görünümleri sabit malzeme: durum hep "aktif", tıklayınca/odak değişince görünüm DEĞİŞMEZ.
+            // (Liquid Glass odak durumuna göre kendini farklı çizdiği için kullanılmıyor.)
             let v = NSVisualEffectView()
-            v.material = .popover
             v.blendingMode = .behindWindow
-            v.state = .active            // pencere arkada/pasifken de aynı görünsün
-            scroll.frame = v.bounds
-            v.addSubview(scroll)
-            makeClear()
-            w.contentView = v
+            v.state = .active
+            v.maskImage = Self.roundedMask(r)   // köşede kare çıkıntı kalmasın
+            switch appearance {
+            case .widget:
+                // Masaüstü widget'larına en yakın: koyu HUD camı (koyulaştırır, rengi doygunlaştırır).
+                v.material = .hudWindow
+                v.appearance = NSAppearance(named: .vibrantDark)
+                let edges = EdgeShade(radius: r)   // kenarlarda içe doğru yumuşak kararma
+                v.addSubview(edges)
+                pin(edges, to: v, inset: 0)
+            case .glass:
+                v.material = .sidebar             // açık/koyu temaya uyan kenar çubuğu camı
+            case .clearGlass:
+                v.material = .fullScreenUI        // daha ince cam; arkası daha çok görünür
+                v.alphaValue = 0.88               // çok hafif bulanıklık
+            default:
+                v.material = .popover             // buzlu cam: en okunaklı
+            }
+            let surface: NSView = v
+            // Çok ince, dikkat çekmeyen kenar çizgisi: yalnızca kenarı belli eder.
+            let rim: (CGFloat, CGFloat) = (0.5, 0.09)
+
+            // HexDock'taki gibi: cam şeffaf bir kabın içinde, dört kenardan sabit boşlukla.
+            // Cam, camın kendi yuvarlak şekliyle kırpılır: içteki kenar parlaması kalır, dışarı taşan gölge
+            // (pencere öne gelince koyulaşan) çizilmez — widget'larda olduğu gibi.
+            let clip = NSView()
+            clip.wantsLayer = true
+            clip.layer?.cornerRadius = r
+            clip.layer?.cornerCurve = .continuous
+            clip.layer?.masksToBounds = true
+            clip.layer?.borderWidth = rim.0
+            clip.layer?.borderColor = NSColor.white.withAlphaComponent(rim.1).cgColor
+            container.addSubview(clip)
+            pin(clip, to: container, inset: p)
+            clip.addSubview(surface)
+            pin(surface, to: clip, inset: 0)
+            if appearance == .clearGlass {
+                // Şeffaf camda hafif koyuluk (yazının altında).
+                let dim = NSView()
+                dim.wantsLayer = true
+                dim.layer?.backgroundColor = NSColor.black.withAlphaComponent(0.15).cgColor
+                clip.addSubview(dim)
+                pin(dim, to: clip, inset: 0)
+            }
+            // Yazı camın İÇİNDE değil üstünde: camın saydamlığı yazıyı soldurmasın.
+            clip.addSubview(scroll)
+            pin(scroll, to: clip, inset: 0)
+
+            // Üst şerit: pencereyi buradan tutup taşırsın; kilit butonu sağında.
+            let bar = DragBar()
+            bar.translatesAutoresizingMaskIntoConstraints = false
+            container.addSubview(bar)
+            lockButton.translatesAutoresizingMaskIntoConstraints = false
+            bar.addSubview(lockButton)
+            NSLayoutConstraint.activate([
+                bar.leadingAnchor.constraint(equalTo: clip.leadingAnchor),
+                bar.trailingAnchor.constraint(equalTo: clip.trailingAnchor),
+                bar.topAnchor.constraint(equalTo: clip.topAnchor),
+                bar.heightAnchor.constraint(equalToConstant: 30),
+                lockButton.trailingAnchor.constraint(equalTo: bar.trailingAnchor, constant: -10),
+                lockButton.centerYAnchor.constraint(equalTo: bar.centerYAnchor),
+                lockButton.widthAnchor.constraint(equalToConstant: 26),
+                lockButton.heightAnchor.constraint(equalToConstant: 22),
+            ])
+            w.contentView = container
+        } else {
+            // Klasik macOS penceresi (eski görünüm).
+            w.title = "HexNote"
+            w.titlebarAppearsTransparent = true
+            let container = NSView()
+            container.addSubview(scroll)
+            pin(scroll, to: container, inset: 0)
+            w.contentView = container
+            lockButton.translatesAutoresizingMaskIntoConstraints = true
+            lockButton.frame = NSRect(x: 0, y: 0, width: 30, height: 22)
+            let holder = NSView(frame: NSRect(x: 0, y: 0, width: 38, height: 22))
+            holder.addSubview(lockButton)
+            let acc = NSTitlebarAccessoryViewController()
+            acc.view = holder
+            acc.layoutAttribute = .trailing
+            w.addTitlebarAccessoryViewController(acc)
         }
 
-        switch appearance {
-        case .solid:
-            w.isOpaque = true
-            w.backgroundColor = .windowBackgroundColor
-            w.contentView = scroll
-        case .glass, .clearGlass:
-            if #available(macOS 26.0, *) {
-                // macOS'un Liquid Glass camı (Dock ve masaüstü widget'larıyla aynı malzeme).
-                let g = NSGlassEffectView()
-                g.style = appearance == .glass ? .regular : .clear
-                g.cornerRadius = 16
-                // Şeffaf camda yazı okunsun diye çok hafif koyu ton (widget'lardaki gibi).
-                g.tintColor = appearance == .clearGlass ? NSColor.black.withAlphaComponent(0.18) : nil
-                g.contentView = scroll
-                makeClear()
-                w.contentView = g
-            } else {
-                frosted()   // macOS 26 öncesi: Liquid Glass yok, en yakın karşılığı
-            }
-        case .frosted:
-            frosted()
-        }
-        w.invalidateShadow()
-        if hadFocus { w.makeFirstResponder(textView) }
+        // Konum/boyut: eski pencereden devral; ilk açılışta kaydedilmiş olanı kullan.
+        old?.setFrameAutosaveName("")
+        if let f = oldFrame { w.setFrame(f, display: false) }
+        w.setFrameAutosaveName("HexNoteMainWindow")
+        w.delegate = self
+        window = w
+        applyFloating()
+        if wasVisible { w.makeKeyAndOrderFront(nil) }
+        w.makeFirstResponder(textView)
+        old?.delegate = nil
+        old?.orderOut(nil)
+        old?.close()
+    }
+
+    func pin(_ v: NSView, to parent: NSView, inset: CGFloat) {
+        v.translatesAutoresizingMaskIntoConstraints = false
+        NSLayoutConstraint.activate([
+            v.leadingAnchor.constraint(equalTo: parent.leadingAnchor, constant: inset),
+            v.trailingAnchor.constraint(equalTo: parent.trailingAnchor, constant: -inset),
+            v.topAnchor.constraint(equalTo: parent.topAnchor, constant: inset),
+            v.bottomAnchor.constraint(equalTo: parent.bottomAnchor, constant: -inset),
+        ])
     }
 
     // MARK: Ayar eylemleri
@@ -228,19 +331,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTextViewDelegate, NS
 
     var lockButton: NSButton!
 
-    func addLockButton() {
+    func makeLockButton() {
         lockButton = NSButton(frame: NSRect(x: 0, y: 0, width: 30, height: 22))
         lockButton.bezelStyle = .accessoryBarAction
         lockButton.isBordered = false
         lockButton.imagePosition = .imageOnly
         lockButton.target = self
         lockButton.action = #selector(showLockMenu)
-        let holder = NSView(frame: NSRect(x: 0, y: 0, width: 38, height: 22))
-        holder.addSubview(lockButton)
-        let acc = NSTitlebarAccessoryViewController()
-        acc.view = holder
-        acc.layoutAttribute = .trailing
-        window.addTitlebarAccessoryViewController(acc)
     }
 
     func lockMenuItems() -> [NSMenuItem] {
@@ -430,6 +527,129 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTextViewDelegate, NS
         }
         return true
     }
+}
+
+/// Çerçevesiz (cam) görünümde de klavye odağı alabilen pencere.
+final class NoteWindow: NSWindow {
+    override var canBecomeKey: Bool { true }
+    override var canBecomeMain: Bool { true }
+    /// Çerçevesiz pencerede kapatma düğmesi yok; ⌘W yine de notu kaydedip pencereyi gizlesin.
+    override func performClose(_ sender: Any?) {
+        if styleMask.contains(.titled) { super.performClose(sender); return }
+        (NSApp.delegate as? AppDelegate)?.saveNow()
+        orderOut(sender)
+    }
+}
+
+/// Kenarlarda içe doğru yumuşak kararma (widget'lardaki gibi). Tıklamaları engellemez.
+final class EdgeShade: NSView {
+    let radius: CGFloat
+    private let shape = CAShapeLayer()
+    init(radius: CGFloat) {
+        self.radius = radius
+        super.init(frame: .zero)
+        wantsLayer = true
+        layer?.masksToBounds = true
+        layer?.cornerRadius = radius
+        layer?.cornerCurve = .continuous
+        shape.fillRule = .evenOdd
+        shape.fillColor = NSColor.black.cgColor
+        shape.shadowColor = NSColor.black.cgColor
+        shape.shadowOpacity = 0.6
+        shape.shadowRadius = 9
+        shape.shadowOffset = .zero
+        layer?.addSublayer(shape)
+    }
+    required init?(coder: NSCoder) { fatalError() }
+    override func layout() {
+        super.layout()
+        // Görünümün dışındaki halka dolu; gölgesi içeri düşer → kenarlarda kararma. Halka kırpıldığı için görünmez.
+        let path = CGMutablePath()
+        path.addRect(bounds.insetBy(dx: -60, dy: -60))
+        path.addRoundedRect(in: bounds, cornerWidth: radius, cornerHeight: radius)
+        CATransaction.begin(); CATransaction.setDisableActions(true)
+        shape.frame = bounds
+        shape.path = path
+        CATransaction.commit()
+    }
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+}
+
+/// Çerçevesiz (cam) pencereyi kenar ve köşelerinden boyutlandırır.
+/// Kenardaki şeffaf pay tıklamayı alsın diye gözle görülmeyecek kadar az opaktır (tamamen saydam pikseller
+/// tıklamayı masaüstüne geçirir, o yüzden boyutlandırma hiç başlamıyordu).
+final class ResizeContainer: NSView {
+    let edge: CGFloat
+    private var dragEdges: (l: Bool, r: Bool, b: Bool, t: Bool) = (false, false, false, false)
+    private var startMouse = NSPoint.zero
+    private var startFrame = NSRect.zero
+
+    init(edge: CGFloat) {
+        self.edge = edge
+        super.init(frame: .zero)
+        wantsLayer = true
+        layer?.backgroundColor = NSColor.black.withAlphaComponent(0.003).cgColor
+    }
+    required init?(coder: NSCoder) { fatalError() }
+
+    private func edges(at p: NSPoint) -> (l: Bool, r: Bool, b: Bool, t: Bool) {
+        (p.x < edge, p.x > bounds.width - edge, p.y < edge, p.y > bounds.height - edge)
+    }
+
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        let local = convert(point, from: superview)
+        let e = edges(at: local)
+        if bounds.contains(local) && (e.l || e.r || e.b || e.t) { return self }
+        return super.hitTest(point)
+    }
+
+    override func resetCursorRects() {
+        let w = bounds.width, h = bounds.height, e = edge
+        if #available(macOS 15.0, *) {
+            addCursorRect(NSRect(x: 0, y: e, width: e, height: h - 2 * e), cursor: .frameResize(position: .left, directions: .all))
+            addCursorRect(NSRect(x: w - e, y: e, width: e, height: h - 2 * e), cursor: .frameResize(position: .right, directions: .all))
+            addCursorRect(NSRect(x: e, y: 0, width: w - 2 * e, height: e), cursor: .frameResize(position: .bottom, directions: .all))
+            addCursorRect(NSRect(x: e, y: h - e, width: w - 2 * e, height: e), cursor: .frameResize(position: .top, directions: .all))
+            addCursorRect(NSRect(x: 0, y: 0, width: e, height: e), cursor: .frameResize(position: .bottomLeft, directions: .all))
+            addCursorRect(NSRect(x: w - e, y: 0, width: e, height: e), cursor: .frameResize(position: .bottomRight, directions: .all))
+            addCursorRect(NSRect(x: 0, y: h - e, width: e, height: e), cursor: .frameResize(position: .topLeft, directions: .all))
+            addCursorRect(NSRect(x: w - e, y: h - e, width: e, height: e), cursor: .frameResize(position: .topRight, directions: .all))
+        } else {
+            addCursorRect(NSRect(x: 0, y: 0, width: e, height: h), cursor: .resizeLeftRight)
+            addCursorRect(NSRect(x: w - e, y: 0, width: e, height: h), cursor: .resizeLeftRight)
+            addCursorRect(NSRect(x: 0, y: 0, width: w, height: e), cursor: .resizeUpDown)
+            addCursorRect(NSRect(x: 0, y: h - e, width: w, height: e), cursor: .resizeUpDown)
+        }
+    }
+    override func setFrameSize(_ newSize: NSSize) { super.setFrameSize(newSize); window?.invalidateCursorRects(for: self) }
+
+    override func mouseDown(with event: NSEvent) {
+        guard let w = window else { return }
+        dragEdges = edges(at: convert(event.locationInWindow, from: nil))
+        startMouse = NSEvent.mouseLocation
+        startFrame = w.frame
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        guard let w = window, dragEdges.l || dragEdges.r || dragEdges.b || dragEdges.t else { return }
+        let m = NSEvent.mouseLocation
+        let dx = m.x - startMouse.x, dy = m.y - startMouse.y
+        var f = startFrame
+        let minW = w.minSize.width, minH = w.minSize.height
+        if dragEdges.r { f.size.width = max(minW, startFrame.width + dx) }
+        if dragEdges.l { f.size.width = max(minW, startFrame.width - dx); f.origin.x = startFrame.maxX - f.width }
+        if dragEdges.t { f.size.height = max(minH, startFrame.height + dy) }
+        if dragEdges.b { f.size.height = max(minH, startFrame.height - dy); f.origin.y = startFrame.maxY - f.height }
+        w.setFrame(f, display: true)
+    }
+
+    override func mouseUp(with event: NSEvent) { dragEdges = (false, false, false, false) }
+}
+
+/// Cam görünümünde pencereyi taşımak için üst şerit.
+final class DragBar: NSView {
+    override var mouseDownCanMoveWindow: Bool { true }
+    override func mouseDown(with event: NSEvent) { window?.performDrag(with: event) }
 }
 
 let app = NSApplication.shared

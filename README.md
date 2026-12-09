@@ -18,12 +18,13 @@ Prefer Terminal? Steps 3–4 can be replaced with:
 xattr -dr com.apple.quarantine /Applications/HexNote.app
 ```
 
-SHA-256 of the DMG: `38484ab71049c442a8e674b75c3e7c200e08f41f0c19c2e142c3220bc039b099`
+SHA-256 of the DMG: `1a9982a8cb462bcb1608e31ec2bb56383fac1c332eaae99862ae3eb00576717e`
 
 ## Features
 - Auto-save (also saves before sleep and shutdown)
 - Window layer: locked behind on the desktop, always on top, or normal
 - Font size up/down (`⌘+` / `⌘-`), find (`⌘F`), copy the whole note
+- Appearance: solid window, or a frameless glass card like desktop widgets — Widget, Glass, Clear glass or Frosted; move it by the top strip, resize from any edge or corner
 - Menu bar icon, launch at login, single-instance
 
 ## Privacy & security
@@ -53,12 +54,13 @@ Masaüstünde duran tek sayfalık, hafif bir **yapışkan not** uygulaması. Yaz
 
 Terminal kullanıyorsanız 3–4. adımların yerine: `xattr -dr com.apple.quarantine /Applications/HexNote.app`
 
-DMG SHA-256: `38484ab71049c442a8e674b75c3e7c200e08f41f0c19c2e142c3220bc039b099`
+DMG SHA-256: `1a9982a8cb462bcb1608e31ec2bb56383fac1c332eaae99862ae3eb00576717e`
 
 **Özellikler**
 - Otomatik kayıt (uyku / kapanma öncesi de kaydeder)
 - Pencere katmanı: masaüstünde arkada kilitli, her zaman üstte veya normal
 - Yazı boyutu büyütme/küçültme (`⌘+` / `⌘-`), bulma (`⌘F`), tüm notu kopyalama
+- Görünüm: düz pencere ya da masaüstü widget'ları gibi çerçevesiz cam kart — Widget, Cam, Şeffaf Cam veya Buzlu Cam; üst şeritten taşınır, her kenar ve köşeden boyutlandırılır
 - Menü çubuğu simgesi, girişte başlatma, tek kopya çalışma
 
 **Gizlilik ve güvenlik**

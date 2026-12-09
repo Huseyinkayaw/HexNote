@@ -16,6 +16,8 @@ echo "→ DMG"
 STAGE=$(mktemp -d)
 chmod 755 "$STAGE"
 cp -R HexNote.app "$STAGE/"
+# Dağıtılan kopya ad-hoc imzalı: yerel "Hex Dev" sertifikası başka Mac'lerde güvenilir değil.
+codesign --force --sign - "$STAGE/HexNote.app"
 ln -s /Applications "$STAGE/Applications"
 rm -f HexNote.dmg
 hdiutil create -volname "HexNote" -srcfolder "$STAGE" -ov -format UDZO -quiet HexNote.dmg
