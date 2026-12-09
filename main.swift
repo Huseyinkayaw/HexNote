@@ -5,6 +5,7 @@ import AppKit
 final class AppDelegate: NSObject, NSApplicationDelegate, NSTextViewDelegate, NSWindowDelegate, NSMenuDelegate, NSMenuItemValidation {
     var window: NSWindow!
     var textView: NSTextView!
+    var scrollView: NSScrollView!
     var saveTimer: Timer?
     var statusItem: NSStatusItem!
     let defaults = UserDefaults.standard
@@ -86,7 +87,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTextViewDelegate, NS
         textView.string = store.load()
         textView.delegate = self
 
-        window.contentView = scroll
+        scrollView = scroll
+        applyAppearance()
         addLockButton()
         applyFloating()
         window.makeFirstResponder(textView)
@@ -135,6 +137,86 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTextViewDelegate, NS
     }
     @objc func biggerFont() { fontSize = min(fontSize + 1, 40) }
     @objc func smallerFont() { fontSize = max(fontSize - 1, 9) }
+
+    // MARK: Görünüm (düz / cam)
+
+    /// Pencere arka planı. Cam türleri macOS'un kendi malzemeleriyle çizilir.
+    enum Appearance: String, CaseIterable {
+        case solid, glass, clearGlass, frosted
+        var title: String {
+            switch self {
+            case .solid: return "Düz (varsayılan)"
+            case .glass: return "Cam — Liquid Glass"
+            case .clearGlass: return "Şeffaf Cam — widget gibi"
+            case .frosted: return "Buzlu Cam — klasik bulanık"
+            }
+        }
+    }
+
+    var appearance: Appearance {
+        get { Appearance(rawValue: defaults.string(forKey: "appearance") ?? "") ?? .solid }
+        set { defaults.set(newValue.rawValue, forKey: "appearance"); applyAppearance() }
+    }
+
+    @objc func pickAppearance(_ sender: NSMenuItem) {
+        if let raw = sender.representedObject as? String, let a = Appearance(rawValue: raw) { appearance = a }
+    }
+
+    func appearanceMenuItems() -> [NSMenuItem] {
+        Appearance.allCases.map { a in
+            let i = NSMenuItem(title: a.title, action: #selector(pickAppearance(_:)), keyEquivalent: "")
+            i.target = self
+            i.representedObject = a.rawValue
+            i.state = appearance == a ? .on : .off
+            return i
+        }
+    }
+
+    func applyAppearance() {
+        guard let w = window, let scroll = scrollView else { return }
+        let hadFocus = w.firstResponder === textView
+        scroll.removeFromSuperview()
+        scroll.translatesAutoresizingMaskIntoConstraints = true
+        scroll.autoresizingMask = [.width, .height]
+
+        func makeClear() { w.isOpaque = false; w.backgroundColor = .clear }
+        func frosted() {
+            // Klasik macOS bulanıklığı: arkadaki masaüstü/pencereler flu görünür, yazı en rahat okunan cam.
+            let v = NSVisualEffectView()
+            v.material = .popover
+            v.blendingMode = .behindWindow
+            v.state = .active            // pencere arkada/pasifken de aynı görünsün
+            scroll.frame = v.bounds
+            v.addSubview(scroll)
+            makeClear()
+            w.contentView = v
+        }
+
+        switch appearance {
+        case .solid:
+            w.isOpaque = true
+            w.backgroundColor = .windowBackgroundColor
+            w.contentView = scroll
+        case .glass, .clearGlass:
+            if #available(macOS 26.0, *) {
+                // macOS'un Liquid Glass camı (Dock ve masaüstü widget'larıyla aynı malzeme).
+                let g = NSGlassEffectView()
+                g.style = appearance == .glass ? .regular : .clear
+                g.cornerRadius = 16
+                // Şeffaf camda yazı okunsun diye çok hafif koyu ton (widget'lardaki gibi).
+                g.tintColor = appearance == .clearGlass ? NSColor.black.withAlphaComponent(0.18) : nil
+                g.contentView = scroll
+                makeClear()
+                w.contentView = g
+            } else {
+                frosted()   // macOS 26 öncesi: Liquid Glass yok, en yakın karşılığı
+            }
+        case .frosted:
+            frosted()
+        }
+        w.invalidateShadow()
+        if hadFocus { w.makeFirstResponder(textView) }
+    }
 
     // MARK: Ayar eylemleri
 
@@ -270,6 +352,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTextViewDelegate, NS
         lockMenuItems().forEach { $0.keyEquivalent = ""; m.addItem($0) }
         add("Yazıyı Büyüt", #selector(biggerFont))
         add("Yazıyı Küçült", #selector(smallerFont))
+        let look = m.addItem(withTitle: "Görünüm", action: nil, keyEquivalent: "")
+        let lookMenu = NSMenu()
+        appearanceMenuItems().forEach { lookMenu.addItem($0) }
+        look.submenu = lookMenu
         m.addItem(.separator())
         add("Not Dosyasını Finder'da Göster", #selector(revealNotesFile))
         add("Notu Temizle…", #selector(clearAll))
@@ -316,6 +402,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTextViewDelegate, NS
         let big = view.addItem(withTitle: "Yazıyı Büyüt", action: #selector(biggerFont), keyEquivalent: "+"); big.target = self
         let small = view.addItem(withTitle: "Yazıyı Küçült", action: #selector(smallerFont), keyEquivalent: "-"); small.target = self
         view.addItem(.separator())
+        appearanceMenuItems().forEach { view.addItem($0) }
+        view.addItem(.separator())
         lockMenuItems().forEach { view.addItem($0) }
         viewItem.submenu = view
 
@@ -337,6 +425,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTextViewDelegate, NS
         case #selector(pinBack): item.state = pinMode == .back ? .on : .off
         case #selector(pinTop): item.state = pinMode == .top ? .on : .off
         case #selector(pinNone): item.state = pinMode == .none ? .on : .off
+        case #selector(pickAppearance(_:)): item.state = (item.representedObject as? String) == appearance.rawValue ? .on : .off
         default: break
         }
         return true
