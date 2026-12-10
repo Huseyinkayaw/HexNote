@@ -34,6 +34,13 @@ Updates are signed with the same identity, so the permissions you granted stay i
 - Appearance: solid window, or a frameless glass card like desktop widgets — Widget, Clear widget (like the macOS 27 Batteries widget), Glass, Clear glass or Frosted; move it by the top strip, resize from any edge or corner
 - Menu bar icon, launch at login, single-instance
 
+## Lightweight
+- Memory: about 24 MB.
+- CPU while idle: 0% — no timers; it only works while you type.
+- Saves half a second after you stop typing, to one small text file.
+
+Measured on an Apple Silicon Mac with macOS’s own per-process counters (the “Memory” column in Activity Monitor).
+
 ## Privacy & security
 - Makes no network connections.
 - The note is stored only on this Mac in `~/Library/Application Support/HexNote` (readable only by your user account).
@@ -78,6 +85,13 @@ Güncellemeler aynı imzayla yayınlanır: verdiğiniz izinler güncellemeden so
 - Yazı boyutu büyütme/küçültme (`⌘+` / `⌘-`), bulma (`⌘F`), tüm notu kopyalama
 - Görünüm: düz pencere ya da masaüstü widget'ları gibi çerçevesiz cam kart — Widget, Şeffaf Widget (macOS 27 Piller widget'ı gibi), Cam, Şeffaf Cam veya Buzlu Cam; üst şeritten taşınır, her kenar ve köşeden boyutlandırılır
 - Menü çubuğu simgesi, girişte başlatma, tek kopya çalışma
+
+**Hafiflik**
+- Bellek: yaklaşık 24 MB.
+- Boştayken işlemci: %0 — zamanlayıcı yok; yalnızca siz yazarken çalışır.
+- Yazmayı bıraktıktan yarım saniye sonra tek bir küçük metin dosyasına kaydeder.
+
+Apple Silicon bir Mac'te macOS'un işlem başına sayaçlarıyla ölçülmüştür (Etkinlik Monitörü'ndeki “Bellek” sütunu).
 
 **Gizlilik ve güvenlik**
 - İnternete bağlanmaz.
