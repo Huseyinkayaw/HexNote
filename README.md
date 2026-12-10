@@ -18,7 +18,9 @@ Prefer Terminal? Steps 3–4 can be replaced with:
 xattr -dr com.apple.quarantine /Applications/HexNote.app
 ```
 
-SHA-256 of the DMG: `f90e0547da0f5c71b82167a1b3deae1acd92e3e0f3741485af3f6c2504782c08`
+SHA-256 of the DMG: `60eaf8fb785d0d2f72616f10df835a7b483e05aacb0584f8d919580d12ce4ffa`
+
+Updates are signed with the same identity, so the permissions you granted stay in place after updating.
 
 ## Features
 - Auto-save (also saves before sleep and shutdown)
@@ -36,7 +38,7 @@ Requirements: macOS 13+, Xcode Command Line Tools.
 
 ```bash
 ./build.sh     # builds HexNote.app
-./make-dmg.sh  # runs tests, builds and creates HexNote.dmg
+./release.sh   # runs tests, builds, checks the signature and creates release/HexNote.dmg
 ```
 
 ---
@@ -54,7 +56,9 @@ Masaüstünde duran tek sayfalık, hafif bir **yapışkan not** uygulaması. Yaz
 
 Terminal kullanıyorsanız 3–4. adımların yerine: `xattr -dr com.apple.quarantine /Applications/HexNote.app`
 
-DMG SHA-256: `f90e0547da0f5c71b82167a1b3deae1acd92e3e0f3741485af3f6c2504782c08`
+DMG SHA-256: `60eaf8fb785d0d2f72616f10df835a7b483e05aacb0584f8d919580d12ce4ffa`
+
+Güncellemeler aynı imzayla yayınlanır: verdiğiniz izinler güncellemeden sonra da korunur.
 
 **Özellikler**
 - Otomatik kayıt (uyku / kapanma öncesi de kaydeder)
@@ -67,4 +71,4 @@ DMG SHA-256: `f90e0547da0f5c71b82167a1b3deae1acd92e3e0f3741485af3f6c2504782c08`
 - İnternete bağlanmaz.
 - Not yalnızca bu Mac'te, `~/Library/Application Support/HexNote` içinde durur (yalnızca sizin kullanıcınız okuyabilir).
 
-**Kaynaktan derleme:** macOS 13+ ve Xcode Command Line Tools gerekir. `./build.sh` HexNote.app'i derler; `./make-dmg.sh` testleri çalıştırır, derler ve `HexNote.dmg` üretir.
+**Kaynaktan derleme:** macOS 13+ ve Xcode Command Line Tools gerekir. `./build.sh` HexNote.app'i derler; `./release.sh` testleri çalıştırır, derler, imzayı doğrular ve `release/HexNote.dmg` üretir.
