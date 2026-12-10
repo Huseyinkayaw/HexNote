@@ -36,3 +36,13 @@ else
 fi
 codesign --force "${SIGN[@]}" "$APP" >/dev/null 2>&1 || true
 echo "Hazır: $(pwd)/$APP"
+
+# Uygulamalar klasörüne kur ve başlat (--no-install verilirse yalnızca derler).
+if [[ "${1:-}" != "--no-install" ]]; then
+  pkill -x HexNote 2>/dev/null || true
+  sleep 0.5
+  rm -rf "/Applications/HexNote.app"
+  cp -R "$APP" "/Applications/HexNote.app"
+  open "/Applications/HexNote.app"
+  echo "Kuruldu: /Applications/HexNote.app"
+fi
