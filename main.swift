@@ -129,11 +129,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTextViewDelegate, NS
 
     /// Pencere arka planı. Cam türleri macOS'un kendi malzemeleriyle çizilir.
     enum Appearance: String, CaseIterable {
-        case solid, widget, glass, clearGlass, frosted
+        case solid, widget, clearWidget, glass, clearGlass, frosted
         var title: String {
             switch self {
             case .solid: return "Düz (varsayılan)"
             case .widget: return "Widget — masaüstü widget'ları gibi"
+            case .clearWidget: return "Şeffaf Widget — pil widget'ı gibi"
             case .glass: return "Cam"
             case .clearGlass: return "Şeffaf Cam"
             case .frosted: return "Buzlu Cam — klasik bulanık"
@@ -212,7 +213,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTextViewDelegate, NS
             let container = ResizeContainer(edge: p + 4)
             // Tüm cam görünümleri sabit malzeme: durum hep "aktif", tıklayınca/odak değişince görünüm DEĞİŞMEZ.
             // (Liquid Glass odak durumuna göre kendini farklı çizdiği için kullanılmıyor.)
-            let v = NSVisualEffectView()
+            let v: NSVisualEffectView = appearance == .clearWidget ? WidgetGlass() : NSVisualEffectView()
             v.blendingMode = .behindWindow
             v.state = .active
             v.maskImage = Self.roundedMask(r)   // köşede kare çıkıntı kalmasın
@@ -224,6 +225,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTextViewDelegate, NS
                 let edges = EdgeShade(radius: r)   // kenarlarda içe doğru yumuşak kararma
                 v.addSubview(edges)
                 pin(edges, to: v, inset: 0)
+            case .clearWidget:
+                // macOS 27 şeffaf widget'ı (Piller): tam bulanıklık + renk doygunluğu, gri örtü yok;
+                // üstte koyuluk. Duvar kâğıdından sayısal ölçüm (Piller widget'ı): bulanıklık 6, doygunluk 2,3 (ayar 2,6), koyuluk %69 → göze göre %64. Bkz. WidgetGlass.
+                v.material = .hudWindow
+                v.appearance = NSAppearance(named: .vibrantDark)
             case .glass:
                 v.material = .sidebar             // açık/koyu temaya uyan kenar çubuğu camı
             case .clearGlass:
@@ -235,6 +241,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTextViewDelegate, NS
             let surface: NSView = v
             // Çok ince, dikkat çekmeyen kenar çizgisi: yalnızca kenarı belli eder.
             let rim: (CGFloat, CGFloat) = (0.5, 0.09)
+            let clearWidget = appearance == .clearWidget
 
             // HexDock'taki gibi: cam şeffaf bir kabın içinde, dört kenardan sabit boşlukla.
             // Cam, camın kendi yuvarlak şekliyle kırpılır: içteki kenar parlaması kalır, dışarı taşan gölge
@@ -244,19 +251,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTextViewDelegate, NS
             clip.layer?.cornerRadius = r
             clip.layer?.cornerCurve = .continuous
             clip.layer?.masksToBounds = true
-            clip.layer?.borderWidth = rim.0
-            clip.layer?.borderColor = NSColor.white.withAlphaComponent(rim.1).cgColor
+            // Şeffaf widget: kenarda 1 pt koyu çizgi (widget'taki gibi); diğerlerinde ince açık çizgi.
+            clip.layer?.borderWidth = clearWidget ? 1 : rim.0
+            clip.layer?.borderColor = (clearWidget ? NSColor.black.withAlphaComponent(0.45)
+                                                   : NSColor.white.withAlphaComponent(rim.1)).cgColor
             container.addSubview(clip)
             pin(clip, to: container, inset: p)
             clip.addSubview(surface)
             pin(surface, to: clip, inset: 0)
-            if appearance == .clearGlass {
-                // Şeffaf camda hafif koyuluk (yazının altında).
+            if appearance == .clearGlass || clearWidget {
+                // Hafif koyuluk (yazının altında).
                 let dim = NSView()
                 dim.wantsLayer = true
-                dim.layer?.backgroundColor = NSColor.black.withAlphaComponent(0.15).cgColor
+                dim.layer?.backgroundColor = NSColor.black.withAlphaComponent(clearWidget ? 0.64 : 0.15).cgColor
                 clip.addSubview(dim)
                 pin(dim, to: clip, inset: 0)
+            }
+            if clearWidget {
+                // Üst kenarda ince ışık parlaması (widget'ın üst kenarı gibi), aşağı doğru hızla söner.
+                let shine = TopShine()
+                clip.addSubview(shine)
+                pin(shine, to: clip, inset: 0)
             }
             // Yazı camın İÇİNDE değil üstünde: camın saydamlığı yazıyı soldurmasın.
             clip.addSubview(scroll)
@@ -644,6 +659,59 @@ final class ResizeContainer: NSView {
     }
 
     override func mouseUp(with event: NSEvent) { dragEdges = (false, false, false, false) }
+}
+
+/// Sistem camının yalnızca bulanıklık + doygunluk katmanını bırakır; griye çeviren renk örtüsünü
+/// ve siyahları açan "lighten" katmanını gizler. Böylece masaüstü widget'ları gibi: arka plan
+/// bulanık ama rengini korur, siyah siyah kalır. Koyuluğu üstteki ayrı katman verir.
+final class WidgetGlass: NSVisualEffectView {
+    private func stripTint() {
+        func walk(_ l: CALayer) {
+            for s in l.sublayers ?? [] {
+                if s is CATextLayer { continue }
+                let name = String(describing: type(of: s))
+                if name.contains("Backdrop") {
+                    // Widget ölçümü: arkadaki şekiller seçilecek kadar az bulanıklık, daha doygun renk (sistem: 30 / 1,6).
+                    s.setValue(6, forKeyPath: "filters.gaussianBlur.inputRadius")
+                    // Sistem arka planı 1/8 çözünürlükte örnekler (scale 0.125); az bulanıklıkta bu
+                    // bloklu/pikselli görünür. Yarım çözünürlükte örnekle: kenarlar pürüzsüz kalır.
+                    s.setValue(0.5, forKey: "scale")
+                    s.setValue(2.6, forKeyPath: "filters.colorSaturate.inputAmount")
+                    continue
+                }
+                if s.sublayers?.isEmpty == false && s.backgroundColor == nil && s.compositingFilter == nil { walk(s); continue }
+                if !s.isHidden { s.isHidden = true }
+            }
+        }
+        if let l = layer { walk(l) }
+    }
+    override func layout() { super.layout(); stripTint() }
+    override func updateLayer() { super.updateLayer(); stripTint() }
+    override func viewDidMoveToWindow() { super.viewDidMoveToWindow(); stripTint() }
+    override func viewDidChangeEffectiveAppearance() { super.viewDidChangeEffectiveAppearance(); stripTint() }
+}
+
+/// Üst kenarda ince ışık parlaması; tıklamaları almaz.
+final class TopShine: NSView {
+    private let grad = CAGradientLayer()
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        wantsLayer = true
+        grad.colors = [NSColor.white.withAlphaComponent(0.22).cgColor, NSColor.white.withAlphaComponent(0.06).cgColor,
+                       NSColor.white.withAlphaComponent(0).cgColor]
+        grad.locations = [0, 0.4, 1]
+        grad.startPoint = CGPoint(x: 0.5, y: 1)   // AppKit katmanında y yukarı
+        grad.endPoint = CGPoint(x: 0.5, y: 0)
+        layer?.addSublayer(grad)
+    }
+    required init?(coder: NSCoder) { fatalError() }
+    override func layout() {
+        super.layout()
+        CATransaction.begin(); CATransaction.setDisableActions(true)
+        grad.frame = CGRect(x: 0, y: bounds.height - 6, width: bounds.width, height: 6)
+        CATransaction.commit()
+    }
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
 }
 
 /// Cam görünümünde pencereyi taşımak için üst şerit.
